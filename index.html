@@ -1,0 +1,1176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Experimentation Platform — System Architecture</title>
+<style>
+  :root {
+    --owned: #0d7a3e; --owned-bg: #e6f4ec; --owned-border: #27ae60;
+    --data: #1a5fa8; --data-bg: #e3eef9; --data-border: #4a90d9;
+    --dep: #5a6068; --dep-bg: #eef0f2; --dep-border: #8b9099;
+    --user: #2874a6;
+    --gray: #95a5a6; --gray-text: #7f8c8d; --bg: #fafbfc; --text: #2c3e50;
+    --mono: 'SF Mono','Fira Code','Consolas',monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system,BlinkMacSystemFont,'Inter','Segoe UI',sans-serif; background: var(--bg); color: var(--text); padding: 36px 24px; overflow-x: visible; min-width: 0; }
+  html { overflow-x: auto; }
+
+  .header { text-align: center; margin-bottom: 28px; }
+  .header h1 { font-size: 22px; font-weight: 700; letter-spacing: -0.5px; }
+  .header p { font-size: 12px; color: var(--gray-text); margin-top: 4px; }
+  .hint-dot { display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; background: var(--user); color: #fff; font-size: 9px; font-weight: 700; vertical-align: middle; }
+
+  /* ── UI LAYER ── */
+  .ui-layer { }
+  .ui-bar {
+    border: 1.5px solid var(--owned-border); border-radius: 8px;
+    background: var(--owned-bg); display: flex; overflow: hidden; position: relative;
+  }
+  .ui-tab-section { flex: 1; padding: 14px 18px; position: relative; }
+  .ui-tab-section:first-child { border-right: 1px solid var(--owned-border); }
+  .ui-tab-label {
+    display: inline-block; padding: 3px 10px; border-radius: 4px;
+    font-size: 9px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase;
+    background: var(--owned-border); color: #fff; margin-bottom: 6px;
+  }
+  .node-label { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; }
+  .node-desc { font-size: 11px; color: #555; margin-top: 2px; line-height: 1.3; }
+  .node-tech { font-family: var(--mono); font-size: 10px; color: var(--gray-text); margin-top: 3px; }
+  .user-badge {
+    display: inline-flex; align-items: center; gap: 3px;
+    background: var(--user); color: #fff;
+    font-size: 10px; font-weight: 600; padding: 2px 9px; border-radius: 10px; margin: 1px;
+  }
+  .user-row { margin-top: 5px; }
+  .data-inflow {
+    display: inline-flex; align-items: center; gap: 5px;
+    margin-top: 5px; padding: 3px 8px;
+    background: rgba(74,144,217,0.1); border: 1px solid var(--data-border);
+    border-radius: 4px; font-size: 9px; color: var(--data); font-weight: 600;
+  }
+
+  /* ── MAIN LAYOUT: 3 sections side by side ── */
+  .main-grid {
+    max-width: 1200px; margin: 16px auto 0;
+    display: grid; grid-template-columns: 220px 1fr 220px; gap: 0;
+    position: relative; overflow: visible;
+  }
+
+  /* Section containers */
+  .section { padding: 12px; position: relative; overflow: visible; }
+  .section-header {
+    font-size: 10px; font-weight: 700; letter-spacing: 1.2px;
+    text-transform: uppercase; color: var(--gray-text);
+    margin-bottom: 12px; text-align: center;
+    padding-bottom: 5px; border-bottom: 1px solid #e0e0e0;
+  }
+  .section:not(:last-child)::after {
+    content: ''; position: absolute; right: 0; top: 32px; bottom: 12px;
+    width: 1px; background: #e0e0e0;
+  }
+
+  /* ── Left & Right sections: vertical flow ── */
+  .section-vert { display: flex; flex-direction: column; align-items: center; }
+
+  /* ── Middle section: horizontal pipeline ── */
+  .pipeline {
+    display: flex; align-items: flex-start; gap: 0;
+    justify-content: center; flex-wrap: nowrap;
+  }
+  .pipe-node { display: flex; flex-direction: column; align-items: center; flex-shrink: 0; }
+  .pipe-arrow {
+    display: flex; align-items: center; justify-content: center;
+    min-width: 36px; padding-top: 30px; position: relative;
+  }
+  .pipe-arrow-line { height: 1.5px; width: 28px; background: var(--gray); position: relative; }
+  .pipe-arrow-line::after { content:''; position: absolute; right: -1px; top: 50%; transform: translateY(-50%); border-top: 4px solid transparent; border-bottom: 4px solid transparent; border-left: 5px solid var(--gray); }
+  .pipe-arrow-label { position: absolute; top: 12px; font-size: 8px; color: var(--gray-text); font-family: var(--mono); white-space: nowrap; left: 50%; transform: translateX(-50%); }
+
+  .node { position: relative; transition: box-shadow 0.15s; }
+  .node:hover { box-shadow: 0 3px 14px rgba(0,0,0,0.08); }
+
+  /* ── Vertical connector ── */
+  .conn { display: flex; align-items: center; justify-content: center; height: 28px; position: relative; width: 100%; }
+  .conn-line { width: 1.5px; height: 100%; background: var(--gray); position: relative; }
+  .conn-line::after { content:''; position: absolute; bottom: -1px; left: 50%; transform: translateX(-50%); border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 5px solid var(--gray); }
+  .conn-label { position: absolute; left: calc(50% + 10px); font-size: 9px; color: var(--gray-text); font-family: var(--mono); white-space: nowrap; }
+
+  /* ── Box: Owned platform (green, dashed) ── */
+  .box-owned {
+    border-radius: 8px; padding: 12px 16px 10px;
+    border: 1.5px dashed var(--owned-border); background: var(--owned-bg); text-align: center;
+  }
+  .box-owned .node-label { color: var(--owned); margin-bottom: 6px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
+  .pill-owned {
+    padding: 4px 10px; border-radius: 5px; font-size: 10px; font-weight: 600;
+    border: 1.5px solid var(--owned-border); background: #fff; color: var(--owned);
+    font-family: var(--mono);
+  }
+
+  /* ── Box: Owned platform (green, solid — for single components) ── */
+  .box-owned-solid {
+    border-radius: 8px; padding: 12px 14px;
+    border: 1.5px solid var(--owned-border); background: var(--owned-bg); text-align: center;
+  }
+  .box-owned-solid .node-label { color: var(--owned); }
+
+  /* ── Box: Owned data (blue) ── */
+  .box-data {
+    border-radius: 8px; padding: 12px 14px;
+    border: 1.5px solid var(--data-border); background: var(--data-bg); text-align: center;
+  }
+  .box-data .node-label { color: var(--data); }
+
+  /* ── Cylinder: data (blue) ── */
+  .cyl-wrap { display: flex; justify-content: center; }
+  .cylinder { width: 140px; }
+  .cyl-cap { width: 100%; height: 14px; border-radius: 50%; border: 1.5px solid; position: relative; z-index: 2; }
+  .cyl-body { width: 100%; margin-top: -7px; padding: 12px 10px 8px; border-left: 1.5px solid; border-right: 1.5px solid; text-align: center; z-index: 1; position: relative; }
+  .cyl-base { width: 100%; height: 14px; border-radius: 50%; border: 1.5px solid; margin-top: -7px; z-index: 0; position: relative; }
+  .cyl-data .cyl-cap { background: #c4d9f0; border-color: var(--data-border); }
+  .cyl-data .cyl-body { background: var(--data-bg); border-color: var(--data-border); }
+  .cyl-data .cyl-base { background: #c4d9f0; border-color: var(--data-border); }
+  .cyl-data .node-label { color: var(--data); }
+
+  /* ── Cylinder: dependency (grey) ── */
+  .cyl-dep .cyl-cap { background: #d8dbe0; border-color: var(--dep-border); }
+  .cyl-dep .cyl-body { background: var(--dep-bg); border-color: var(--dep-border); }
+  .cyl-dep .cyl-base { background: #d8dbe0; border-color: var(--dep-border); }
+  .cyl-dep .node-label { color: var(--dep); }
+
+  /* ── Box: Dependency (grey) ── */
+  .box-dep {
+    border-radius: 8px; padding: 12px 14px;
+    border: 1.5px solid var(--dep-border); background: var(--dep-bg); text-align: center;
+    position: relative;
+  }
+  .box-dep .node-label { color: var(--dep); }
+  .looker-row { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 4px; }
+
+  /* ── Cron job (owned, small gear icon) ── */
+  .box-cron {
+    border-radius: 8px; padding: 10px 12px;
+    border: 1.5px solid var(--owned-border); background: var(--owned-bg); text-align: center;
+    position: relative;
+  }
+  .box-cron .node-label { color: var(--owned); }
+  .cron-icon { display: flex; align-items: center; justify-content: center; gap: 5px; margin-bottom: 4px; }
+
+  /* ── Info dot ── */
+  .info-dot {
+    position: absolute; top: 4px; right: 4px;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--user); color: #fff;
+    font-size: 10px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; z-index: 20; user-select: none;
+    transition: transform 0.12s, background 0.12s;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+  }
+  .info-dot:hover { transform: scale(1.1); background: #1a5276; }
+  .info-dot.active { background: var(--text); }
+
+  /* ── Trade-off panel ── */
+  .tradeoff {
+    display: none; background: #fff;
+    border: 1px solid #e0e0e0; border-left: 3px solid var(--user);
+    border-radius: 4px; padding: 10px 12px;
+    margin: 6px 0 0; width: 100%;
+    text-align: left; box-shadow: 0 2px 6px rgba(0,0,0,0.04);
+    animation: slideD 0.15s ease;
+  }
+  .tradeoff.visible { display: block; }
+  .tradeoff h4 { font-size: 10px; font-weight: 700; color: var(--user); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 4px; }
+  .tradeoff p { font-size: 11px; line-height: 1.5; color: #555; }
+  .tradeoff strong { color: var(--text); }
+  @keyframes slideD { from { opacity:0; transform:translateY(-3px); } to { opacity:1; transform:translateY(0); } }
+
+  /* ── SVG overlay ── */
+  .arch-wrapper { position: relative; overflow: visible; }
+  .feedback-svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 50; }
+
+  /* ── Legends ── */
+  .legends { max-width: 1200px; margin: 36px auto 0; display: flex; gap: 32px; flex-wrap: wrap; }
+  .leg-group { flex: 1; min-width: 260px; }
+  .leg-group h3 { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--gray-text); margin-bottom: 10px; border-bottom: 1px solid #e0e0e0; padding-bottom: 5px; }
+  .leg-row { display: flex; flex-wrap: wrap; gap: 12px; }
+  .leg-item { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 500; }
+  .leg-swatch { width: 12px; height: 12px; border-radius: 2px; border: 1.5px solid; }
+  .ls-owned { background: var(--owned-bg); border-color: var(--owned-border); }
+  .ls-data { background: var(--data-bg); border-color: var(--data-border); }
+  .ls-dep { background: var(--dep-bg); border-color: var(--dep-border); }
+  .ls-user { background: var(--user); border-color: var(--user); }
+  .leg-shape { width: 24px; height: 16px; }
+  .leg-shape svg { width: 24px; height: 16px; }
+
+  /* ── Platform Integrations (expandable, outside core) ── */
+  .platform-ext {
+    margin-top: 8px; position: relative;
+  }
+  .platform-trigger {
+    display: flex; align-items: center; gap: 5px;
+    padding: 4px 8px; border-radius: 5px;
+    border: 1.5px solid #e67e22; background: #fef5ec;
+    cursor: pointer; user-select: none;
+    font-size: 10px; font-weight: 600; color: #a85d1a;
+    width: 100%; transition: background 0.15s, box-shadow 0.15s;
+  }
+  .platform-trigger:hover { background: #fdebd0; box-shadow: 0 2px 8px rgba(230,126,34,0.2); }
+  .platform-trigger .plus-icon {
+    width: 16px; height: 16px; border-radius: 50%; background: #e67e22;
+    color: #fff; font-size: 12px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    transition: transform 0.2s;
+  }
+  .platform-trigger.active .plus-icon { transform: rotate(45deg); }
+  .platform-detail {
+    display: none;
+    position: absolute; right: calc(100% + 28px); top: 50%; transform: translateY(-50%);
+    background: #fef5ec; border: 1.5px solid #e67e22; border-radius: 8px;
+    padding: 12px 14px; width: 180px;
+    box-shadow: 0 4px 16px rgba(230,126,34,0.15); animation: slideD 0.15s ease;
+    text-align: left; z-index: 30;
+  }
+  .platform-detail.visible { display: block; }
+  .platform-detail h4 { font-size: 10px; font-weight: 700; color: #a85d1a; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 6px; }
+  .platform-detail p { font-size: 10px; color: #555; line-height: 1.4; margin-bottom: 8px; }
+  .platform-pills { display: flex; flex-direction: column; gap: 4px; }
+  .platform-pill {
+    padding: 4px 10px; border-radius: 4px; font-size: 10px; font-weight: 600;
+    border: 1px solid #e67e22; background: #fff; color: #a85d1a;
+    font-family: var(--mono);
+  }
+
+  /* ── Swim lanes ── */
+  .swim-lane {
+    max-width: 1200px; margin: 0 auto; display: flex; align-items: stretch;
+    position: relative; overflow: visible;
+  }
+  .swim-label {
+    writing-mode: vertical-lr; transform: rotate(180deg);
+    font-size: 10px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase;
+    color: #fff; padding: 12px 6px; text-align: center;
+    border-radius: 6px 0 0 6px; flex-shrink: 0; min-width: 28px;
+  }
+  .swim-label-ui { background: var(--owned-border); }
+  .swim-label-backend { background: var(--dep-border); }
+  .swim-content {
+    flex: 1; border: 1.5px solid; border-left: none; border-radius: 0 8px 8px 0;
+    padding: 16px 32px 16px 16px; overflow: visible;
+  }
+  .swim-content-ui { border-color: var(--owned-border); background: rgba(39,174,96,0.03); }
+  .swim-content-backend { border-color: var(--dep-border); background: rgba(107,114,128,0.03); }
+  .swim-gap { height: 12px; }
+
+  /* ── System tabs ── */
+  .sys-tabs {
+    max-width: 1200px; margin: 0 auto 16px; display: flex; gap: 0;
+  }
+  .sys-tab {
+    padding: 10px 24px; font-size: 13px; font-weight: 700; letter-spacing: 0.3px;
+    border: 1.5px solid #d0d0d0; border-bottom: none;
+    border-radius: 8px 8px 0 0; cursor: pointer; user-select: none;
+    transition: background 0.15s, color 0.15s;
+    position: relative; top: 1px;
+  }
+  .sys-tab:not(:first-child) { margin-left: -1px; }
+  .sys-tab-active {
+    background: var(--owned-bg); border-color: var(--owned-border);
+    color: var(--owned); z-index: 2;
+  }
+  .sys-tab-inactive {
+    background: #f5f5f5; border-color: #d0d0d0;
+    color: #999;
+  }
+  .sys-tab-inactive:hover { background: #eee; color: #666; }
+  .sys-tab-badge {
+    display: inline-block; font-size: 9px; font-weight: 600;
+    padding: 1px 6px; border-radius: 8px; margin-left: 6px;
+    vertical-align: middle;
+  }
+  .badge-primary { background: var(--owned-border); color: #fff; }
+  .badge-secondary { background: #8b9099; color: #fff; }
+  .sys-tab-content { display: none; position: relative; }
+  .sys-tab-content.active { display: block; }
+
+  /* ── Quasi layout ── */
+  .quasi-layout {
+    display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px;
+    padding: 8px 0;
+  }
+  .quasi-section {
+    padding: 4px 6px; text-align: center;
+  }
+  .quasi-notebook {
+    border: 1.5px solid var(--dep-border); border-radius: 8px;
+    background: var(--dep-bg); padding: 16px 20px; text-align: center;
+    position: relative;
+  }
+  .quasi-notebook .node-label { color: var(--dep); }
+  .notebook-icon { font-size: 20px; margin-bottom: 4px; }
+  .quasi-arrow-down {
+    display: flex; justify-content: center; height: 28px; position: relative;
+  }
+  .quasi-arrow-line {
+    width: 1.5px; height: 100%; background: var(--gray); position: relative;
+  }
+  .quasi-arrow-line::after {
+    content:''; position: absolute; bottom: -1px; left: 50%; transform: translateX(-50%);
+    border-left: 4px solid transparent; border-right: 4px solid transparent;
+    border-top: 5px solid var(--gray);
+  }
+  /* ── Expandable allocation methods ── */
+  .alloc-method {
+    margin-top: 6px; text-align: left;
+  }
+  .alloc-trigger {
+    display: flex; align-items: center; gap: 4px;
+    padding: 4px 8px; border-radius: 5px; width: 100%;
+    border: 1.5px solid #e67e22; background: #fef5ec;
+    cursor: pointer; user-select: none;
+    font-size: 10px; font-weight: 600; color: #a85d1a;
+    font-family: var(--mono); transition: background 0.15s;
+    width: 100%;
+  }
+  .alloc-trigger:hover { background: #fdebd0; }
+  .alloc-trigger .plus-icon {
+    width: 14px; height: 14px; border-radius: 50%; background: #e67e22;
+    color: #fff; font-size: 10px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    transition: transform 0.2s;
+  }
+  .alloc-trigger.active .plus-icon { transform: rotate(45deg); }
+  .alloc-detail {
+    display: none; padding: 8px 10px; margin-top: 4px;
+    background: #fef5ec; border: 1px solid #e67e22; border-radius: 5px;
+    font-size: 10px; line-height: 1.5; color: #555;
+  }
+  .alloc-detail.visible { display: block; }
+  .alloc-methods-row { display: flex; gap: 6px; flex-wrap: nowrap; }
+  .alloc-methods-row .alloc-method { flex: 1; display: flex; flex-direction: column; }
+  .alloc-methods-row .alloc-detail { flex: 1; }
+
+  /* ── Tab overview ── */
+  .tab-overview {
+    max-width: 1200px; margin: 0 auto 16px; padding: 12px 20px;
+    border: 1.5px solid #e0e0e0; border-radius: 8px; background: #fff;
+  }
+  .tab-overview ul {
+    margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.6; color: #555;
+  }
+  .tab-overview li { margin-bottom: 2px; }
+  .tab-overview strong { color: var(--text); }
+
+  /* ── Test config annotation ── */
+  .config-note {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 8px; font-family: var(--mono); color: var(--owned);
+    margin-top: 4px; padding: 2px 6px; border: 1px dashed var(--owned-border);
+    border-radius: 3px; background: rgba(39,174,96,0.06);
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>Experimentation Platform — System Architecture</h1>
+  <p>Click <span class="hint-dot">i</span> dots to explore architectural trade-offs</p>
+</div>
+
+<div class="arch-wrapper">
+
+<!-- ════ SYSTEM TABS ════ -->
+<div class="sys-tabs">
+  <div class="sys-tab sys-tab-active" data-tab="tab-randomization">
+    Randomization A/B Testing
+    <span class="sys-tab-badge badge-primary">95% of tests</span>
+  </div>
+  <div class="sys-tab sys-tab-inactive" data-tab="tab-quasi">
+    Quasi-Experimentation
+    <span class="sys-tab-badge badge-secondary">5% of tests</span>
+  </div>
+</div>
+
+<!-- ════ TAB 1: RANDOMIZATION A/B TESTING ════ -->
+<div class="sys-tab-content active" id="tab-randomization">
+
+<div class="tab-overview">
+  <ul>
+    <li><strong>95% of all experiments</strong> — user-level randomization (UserID) for standard A/B tests</li>
+    <li><strong>Objective: automation and ease of setup</strong> — given high volume, the platform prioritizes self-serve test creation, automated data pipelines, and built-in statistical rigor</li>
+    <li><strong>Accessible to PMs, Engineers, and Data Scientists</strong> — no Python or statistical expertise required to set up or read results</li>
+  </ul>
+</div>
+
+<!-- ════ SWIM LANE: UI LAYER ════ -->
+<div class="swim-lane">
+  <div class="swim-label swim-label-ui">UI Layer</div>
+  <div class="swim-content swim-content-ui">
+    <div id="n-ui">
+      <div class="ui-bar">
+    <div class="ui-tab-section" id="n-ui-setup">
+      <div class="ui-tab-label">Test Setup</div>
+
+      <div class="node-label" style="color:var(--owned);">Test Configuration</div>
+      <div class="node-desc">Hypothesis, audience, metrics selection, test parameters</div>
+      <div class="user-row">
+        <span class="user-badge">PM</span>
+        <span class="user-badge">Data Scientist</span>
+        <span class="user-badge">Engineer</span>
+      </div>
+      <div style="margin-top:8px;">
+        <div class="node cyl-wrap" id="n-test-metadata" style="width:auto;">
+          <div class="cylinder cyl-data" style="width:180px;">
+            <div class="cyl-cap"></div>
+            <div class="cyl-body" style="padding:8px 10px 6px;">
+              <div class="node-label" style="font-size:9px;">Test Metadata Table</div>
+            </div>
+            <div class="cyl-base"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="ui-tab-section" id="n-ui-reporting">
+      <div class="ui-tab-label">Test Reporting</div>
+      <div class="node-label" style="color:var(--owned);">Results & Analysis</div>
+      <div class="node-desc">Statistical results, significance, metric impact</div>
+      <div class="user-row">
+        <span class="user-badge">PM</span>
+        <span class="user-badge">Data Scientist</span>
+        <span class="user-badge">Engineer</span>
+      </div>
+      <div class="data-inflow">
+        <svg width="12" height="12" viewBox="0 0 12 12"><path d="M6,1 L6,9 M3,6 L6,9 L9,6" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>
+        Receives processed statistical output
+      </div>
+    </div>
+  </div>
+</div>
+  </div>
+</div>
+
+<div class="swim-gap"></div>
+
+<!-- ════ SWIM LANE: BACKEND ════ -->
+<div class="swim-lane">
+  <div class="swim-label swim-label-backend">Backend</div>
+  <div class="swim-content swim-content-backend">
+<div class="main-grid" id="mainGrid" style="max-width:none;margin:0;padding:0;">
+
+  <!-- ── SECTION 1: ALLOCATION ── -->
+  <div class="section section-vert" id="sec-alloc">
+    <div class="section-header">1. Allocation</div>
+
+    <div class="node box-owned" id="n-split" style="width:100%;position:relative;overflow:visible;">
+
+      <div class="node-label">Splitting Engine</div>
+      <div class="node-desc" style="margin-bottom:4px;">Test allocation & config delivery</div>
+      <div class="node-desc" style="margin-bottom:8px;font-size:9px;"><strong>Splitting Units:</strong> UserID · CookieID · Customer Proxy*</div>
+
+      <div class="node-desc" style="font-size:9px;font-weight:700;color:var(--owned);margin-bottom:6px;">Config Delivery</div>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <!-- Backend (S2S) -->
+        <div class="alloc-method" style="position:relative;">
+          <div class="alloc-trigger" data-detail="d-backend-delivery">
+            <span class="plus-icon">+</span>
+            <span><span style="display:block;">Backend (S2S)</span><span style="display:block;font-size:8px;font-weight:500;color:#8b6914;letter-spacing:0;margin-top:3px;">Java SDK · REST API</span></span>
+          </div>
+          <div class="alloc-detail" id="d-backend-delivery" style="position:absolute;top:100%;left:-20px;z-index:30;width:380px;">
+            <div style="display:flex;align-items:center;gap:8px;font-size:9px;">
+              <div style="padding:4px 8px;border-radius:4px;background:var(--owned-bg);border:1.5px solid var(--owned-border);color:var(--owned);font-weight:600;text-align:center;flex-shrink:0;">Config<br>Service</div>
+              <span style="color:var(--gray-text);">→</span>
+              <div style="padding:8px 10px;border-radius:5px;background:var(--dep-bg);border:1.5px solid var(--dep-border);text-align:center;flex-shrink:0;">
+                <div style="font-weight:600;color:var(--dep);font-size:9px;margin-bottom:4px;">Product Microservice</div>
+                <div style="padding:3px 8px;border-radius:3px;background:var(--owned-bg);border:1.5px solid var(--owned-border);color:var(--owned);font-weight:600;font-size:8px;">Gambit SDK</div>
+              </div>
+              <span style="color:var(--gray-text);">→</span>
+              <div style="padding:4px 8px;border-radius:4px;background:var(--owned-bg);border:1.5px solid var(--owned-border);color:var(--owned);font-weight:600;text-align:center;flex-shrink:0;">Exposure<br>Logging</div>
+            </div>
+          </div>
+        </div>
+        <!-- Frontend (GraphQL) -->
+        <div class="alloc-method" style="position:relative;">
+          <div class="alloc-trigger" data-detail="d-frontend-delivery">
+            <span class="plus-icon">+</span>
+            <span><span style="display:block;">Frontend</span><span style="display:block;font-size:8px;font-weight:500;color:#8b6914;letter-spacing:0;margin-top:3px;">GraphQL · Gambit Client SDK</span></span>
+          </div>
+          <div class="alloc-detail" id="d-frontend-delivery" style="position:absolute;top:100%;right:-20px;z-index:30;width:400px;">
+            <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:9px;line-height:1.8;">
+              <span style="padding:2px 6px;border-radius:3px;background:var(--dep-bg);border:1px solid var(--dep-border);color:var(--dep);font-weight:600;">Browser</span>
+              <span style="color:var(--gray-text);">→</span>
+              <span style="padding:2px 6px;border-radius:3px;background:var(--dep-bg);border:1px solid var(--dep-border);color:var(--dep);font-weight:600;">Next.js Server</span>
+              <span style="color:var(--gray-text);">→</span>
+              <span style="padding:2px 6px;border-radius:3px;background:var(--owned-bg);border:1px solid var(--owned-border);color:var(--owned);font-weight:600;">GraphQL API</span>
+              <span style="font-size:8px;color:var(--gray-text);">(fetches config)</span>
+              <span style="color:var(--gray-text);">→</span>
+              <span style="padding:2px 6px;border-radius:3px;background:var(--dep-bg);border:1px solid var(--dep-border);color:var(--dep);font-weight:600;">React Components</span>
+              <span style="color:var(--gray-text);">→</span>
+              <span style="padding:2px 6px;border-radius:3px;background:var(--owned-bg);border:1px solid var(--owned-border);color:var(--owned);font-weight:600;">Gambit Client SDK</span>
+              <span style="font-size:8px;color:var(--gray-text);">(exposure logging)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Platform Integrations: expandable -->
+      <div class="platform-ext">
+        <div class="platform-trigger" id="platform-trigger">
+          <span class="plus-icon">+</span>
+          <span><span style="display:block;">Platform Integrations</span><span style="display:block;font-size:8px;font-weight:500;color:#555;letter-spacing:0;">enables zero-code setup</span></span>
+        </div>
+        <div class="platform-detail" id="platform-detail">
+          <h4>Zero-Code Setup via Platforms</h4>
+          <p>These platforms embed the Java SDK, enabling 0-code experiment setup for their users:</p>
+          <div class="platform-pills">
+            <div class="platform-pill">Notifications (Communications)</div>
+            <div class="platform-pill">Recommendations</div>
+            <div class="platform-pill">Content Management</div>
+          </div>
+        </div>
+      </div>
+      <div class="user-row"><span class="user-badge">Engineer</span></div>
+    </div>
+
+    <div class="conn"><div class="conn-line"></div><span class="conn-label">events</span></div>
+
+    <div class="node box-owned-solid" id="n-event" style="width:100%;position:relative;">
+
+      <div class="node-label">Live Eventing</div>
+      <div class="node-desc">Real-time event stream</div>
+    </div>
+  </div>
+
+  <!-- ── SECTION 2: DATA PROCESSING (horizontal pipeline) ── -->
+  <div class="section" id="sec-data">
+    <div class="section-header">2. Metrics Computation Pipelines</div>
+
+    <div class="pipeline">
+      <!-- Data Warehouse (dependency) -->
+      <div class="pipe-node">
+        <div class="node cyl-wrap" id="n-warehouse">
+          <div class="cylinder cyl-dep" style="width:130px;">
+            <div class="cyl-cap"></div>
+            <div class="cyl-body">
+              <div class="node-label" style="font-size:10px;">Data Warehouse</div>
+              <div class="node-desc">Event storage</div>
+            </div>
+            <div class="cyl-base"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pipe-arrow"><div class="pipe-arrow-line"></div><span class="pipe-arrow-label">queries</span></div>
+
+      <!-- Cron Job stacked on Looker BI -->
+      <div class="pipe-node" style="position:relative;">
+        <div style="display:flex;flex-direction:column;align-items:center;gap:0;width:170px;">
+          <!-- Cron Job (owned) — on top -->
+          <div class="node box-cron" id="n-cron" style="width:170px;position:relative;border-bottom-left-radius:0;border-bottom-right-radius:0;border-bottom:none;z-index:2;">
+
+            <div class="cron-icon">
+              <svg width="14" height="14" viewBox="0 0 16 16">
+                <circle cx="8" cy="8" r="3" fill="none" stroke="var(--owned)" stroke-width="1.2"/>
+                <path d="M8,1 L8,3 M8,13 L8,15 M1,8 L3,8 M13,8 L15,8 M3,3 L4.5,4.5 M11.5,11.5 L13,13 M3,13 L4.5,11.5 M11.5,4.5 L13,3" stroke="var(--owned)" stroke-width="1.2" stroke-linecap="round"/>
+              </svg>
+              <div class="node-label" style="font-size:10px;">Cron Job</div>
+            </div>
+            <div class="node-desc" style="font-size:9px;">Joins test config + Looker metrics</div>
+            <div class="config-note">
+              <svg width="8" height="8" viewBox="0 0 8 8"><path d="M1,1 L7,1 L7,7 L1,7 Z M1,3 L5,3" stroke="currentColor" stroke-width="0.8" fill="none"/></svg>
+              + test config
+            </div>
+          </div>
+          <!-- Connector indicator -->
+          <div style="width:1.5px;height:0;background:var(--gray);"></div>
+          <!-- Looker BI (dependency) — below -->
+          <div class="node box-dep" id="n-looker" style="width:170px;position:relative;border-top-left-radius:0;border-top-right-radius:0;border-top:1px dashed var(--dep-border);">
+            <div class="info-dot" data-t="t-looker">i</div>
+            <div style="font-size:8px;color:var(--gray-text);text-transform:uppercase;letter-spacing:0.6px;font-weight:600;margin-bottom:4px;">calls ↓</div>
+            <div class="looker-row">
+              <svg width="18" height="24" viewBox="0 0 48 68">
+                <circle cx="26" cy="46" r="18" fill="none" stroke="#4285F4" stroke-width="7"/>
+                <line x1="26" y1="28" x2="20" y2="14" stroke="#ccc" stroke-width="2" stroke-linecap="round"/>
+                <circle cx="14" cy="12" r="7" fill="none" stroke="#DB4437" stroke-width="4"/>
+                <circle cx="24" cy="6" r="6" fill="none" stroke="#0F9D58" stroke-width="3.5"/>
+                <circle cx="20" cy="14" r="3.5" fill="#F4B400"/>
+              </svg>
+              <div>
+                <div class="node-label" style="font-size:10px;">Looker BI</div>
+                <div class="node-desc" style="font-size:9px;">Data Access Layer</div>
+              </div>
+            </div>
+            <div class="node-desc" style="font-size:9px;">Metrics Library + Fact Tables</div>
+          </div>
+          <!-- Predicted Longterm Metrics (dependency) -->
+          <div class="node box-dep" style="width:170px;position:relative;border-radius:6px;margin-top:6px;padding:8px 10px;text-align:center;">
+            <div class="node-label" style="font-size:9px;">Predicted Long-Term Metrics</div>
+            <div class="node-desc" style="font-size:8px;">Predicts 60-day business metrics with 14 days of data</div>
+          </div>
+        </div>
+        <div class="tradeoff" id="t-looker" style="width:400px;position:absolute;top:100%;left:50%;transform:translateX(-50%);z-index:30;">
+          <h4>Why Looker as Metrics Layer?</h4>
+          <table style="width:100%;font-size:10px;border-collapse:collapse;margin-bottom:6px;">
+            <tr><td style="padding:3px 0;"><strong>Eng Effort</strong></td><td style="color:#e67e22;">★★★★★</td></tr>
+            <tr><td style="padding:3px 0;"><strong>Quality</strong></td><td style="color:#e67e22;">★★★★★</td></tr>
+            <tr><td style="padding:3px 0;"><strong>Flexibility</strong></td><td style="color:#e67e22;">★★★☆☆</td></tr>
+            <tr><td style="padding:3px 0;"><strong>Cost</strong></td><td style="color:#e67e22;">★★★★★</td></tr>
+            <tr><td style="padding:3px 0;"><strong>External Dependency</strong></td><td style="color:#e67e22;">★★★☆☆</td></tr>
+          </table>
+          <p style="font-size:10px;line-height:1.5;color:#555;">
+            <strong>Pros:</strong> Unlocks thousands of high-quality metrics with dimensions — no manual onboarding. Single source of truth — consistent with BI tooling that is vetted and maintained by Org-level Data Engineers + Data Scientists. Zero metrics maintenance (inherits Looker definitions). Low data processing and storage costs.<br>
+            <strong>Cons:</strong> KPIs limited to Looker availability — but metric coverage grew over time to accommodate business needs. Experimentation data pipelines break if Looker is deprecated for another BI solution. However, risk is minimized by aligning with org-leaders in advance.
+          </p>
+        </div>
+      </div>
+
+      <div class="pipe-arrow"><div class="pipe-arrow-line"></div><span class="pipe-arrow-label">writes</span></div>
+
+      <!-- Pre-Statistical Analysis Table (owned data) -->
+      <div class="pipe-node">
+        <div class="node cyl-wrap" id="n-metrics-tbl">
+          <div class="cylinder cyl-data" style="width:150px;">
+            <div class="cyl-cap"></div>
+            <div class="cyl-body">
+              <div class="node-label" style="font-size:9px;">Pre-Statistical Analysis Table</div>
+              <div class="node-desc" style="font-size:9px;">Metrics × assignments</div>
+            </div>
+            <div class="cyl-base"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── SECTION 3: STATISTICAL PROCESSING ── -->
+  <div class="section section-vert" id="sec-stats">
+    <div class="section-header">3. Statistical Reporting</div>
+
+    <!-- Statistical Package -->
+    <div class="node box-owned" id="n-stats" style="width:100%;position:relative;">
+      <div class="info-dot" data-t="t-stats">i</div>
+      <div class="node-label">Statistical Package</div>
+      <div class="node-desc" style="margin-bottom:6px;">Frequentist</div>
+      <div class="pills">
+        <div class="pill-owned">Winsorization</div>
+        <div class="pill-owned">CUPED</div>
+        <div class="pill-owned">FDR Correction</div>
+      </div>
+      <div class="tradeoff" id="t-stats" style="width:400px;position:absolute;top:100%;left:50%;transform:translateX(-50%);z-index:30;">
+        <h4>Why Frequentist?</h4>
+        <table style="width:100%;font-size:10px;border-collapse:collapse;margin-bottom:6px;">
+          <tr><td style="padding:3px 0;"><strong>Statistical Power</strong></td><td style="color:#e67e22;">★★★★★</td></tr>
+          <tr><td style="padding:3px 0;"><strong>Decision Speed</strong></td><td style="color:#e67e22;">★★★☆☆</td></tr>
+          <tr><td style="padding:3px 0;"><strong>Interpretability</strong></td><td style="color:#e67e22;">★★★★☆</td></tr>
+          <tr><td style="padding:3px 0;"><strong>Flexibility</strong></td><td style="color:#e67e22;">★★☆☆☆</td></tr>
+        </table>
+        <p style="font-size:10px;line-height:1.5;color:#555;">
+          <strong>Pros:</strong> Maximum statistical power for high-variance, low-baseline metrics where eCommerce conversions happen on the timeline of weeks/months, not hours/days. FDR correction handles multiple comparisons. CUPED + winsorization boost sensitivity.<br>
+          <strong>Cons:</strong> No early stopping — Sequential testing would enable faster decisions but at the cost of power, which was unacceptable for metrics already difficult to detect.
+        </p>
+      </div>
+    </div>
+
+    <div class="conn"><div class="conn-line"></div></div>
+
+    <!-- Post-Statistical Analysis Table (output) -->
+    <div class="node cyl-wrap" id="n-results-tbl">
+      <div class="cylinder cyl-data" style="width:200px;">
+        <div class="cyl-cap"></div>
+        <div class="cyl-body">
+          <div class="node-label" style="font-size:9px;">Post-Statistical Analysis Table</div>
+          <div class="node-desc" style="font-size:9px;">Final results → Reporting UI</div>
+        </div>
+        <div class="cyl-base"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+  </div>
+</div>
+
+</div><!-- /tab-randomization -->
+
+<!-- ════ TAB 2: QUASI-EXPERIMENTATION ════ -->
+<div class="sys-tab-content" id="tab-quasi">
+
+<div class="tab-overview">
+  <ul>
+    <li><strong>Disproportionate business impact</strong> — enables Paid Ads bidding, SEO, pricing, and marketing incrementality tests that are impossible with user-level randomization — directly influencing hundreds of millions in revenue decisions</li>
+    <li><strong>~5% of experiments, requires statistical expertise</strong> — Data Scientists use a Python notebook with our Statistical Package to design, allocate, and analyze experiments</li>
+    <li><strong>Sometimes handled "white glove"</strong> — a member of the ExPlat Statistician team may partner directly with the business to design and execute the test (e.g., Marketing incrementality testing influencing hundreds of millions of Ad Spend $)</li>
+  </ul>
+</div>
+
+<!-- Notebook Interface with Statistical Package nested inside -->
+<div class="swim-lane">
+  <div class="swim-label swim-label-ui">Notebook Interface</div>
+  <div class="swim-content swim-content-ui">
+    <div class="quasi-notebook" id="q-notebook" style="border-color:var(--owned-border);background:var(--owned-bg);position:relative;display:flex;gap:20px;align-items:stretch;">
+      <div class="info-dot" data-t="t-notebook">i</div>
+      <!-- Left: Notebook info -->
+      <div style="flex:0 0 180px;text-align:center;display:flex;flex-direction:column;justify-content:center;">
+        <div class="notebook-icon">📓</div>
+        <div class="node-label" style="color:var(--owned);">Python Notebook</div>
+        <div class="node-desc">Single interface for setup, allocation & reporting</div>
+        <div class="node-desc" style="margin-top:4px;font-style:italic;color:var(--gray-text);">Requires Python skills</div>
+        <div class="user-row">
+          <span class="user-badge">Data Scientist</span>
+          <span class="user-badge">ML Scientist</span>
+        </div>
+      </div>
+      <!-- Right: Statistical Package -->
+      <div id="q-stat-pkg-notebook" style="flex:1;border:1.5px dashed var(--owned-border);border-radius:6px;padding:10px 16px;background:rgba(39,174,96,0.06);text-align:left;">
+        <div class="node-label" style="color:var(--owned);font-size:10px;">Statistical Package</div>
+        <div class="node-desc" style="font-size:9px;margin-bottom:6px;">Library for splitting & reporting</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+          <div class="node-desc" style="font-size:9px;font-weight:700;color:var(--owned);margin:0;">Methodologies for Splitting Units</div>
+          <div class="alloc-trigger" id="toggle-all-use-cases" style="width:auto;padding:3px 8px;font-size:9px;" onclick="toggleAllUseCases()">
+            <span class="plus-icon" style="width:12px;height:12px;font-size:9px;">+</span>
+            <span>Use Cases</span>
+          </div>
+        </div>
+        <div class="alloc-methods-row">
+          <div class="alloc-method">
+            <div style="padding:4px 8px;border-radius:5px;border:1.5px solid #e67e22;background:#fef5ec;font-size:10px;font-weight:600;color:#a85d1a;font-family:var(--mono);width:100;">Synthetic Control</div>
+            <div class="alloc-detail visible use-case-detail" id="d-synth">
+              <strong>Use Case Example:</strong> We use synthetic control methodologies for strategic investments like measuring the incrementality of opening a retail store.
+            </div>
+          </div>
+          <div class="alloc-method">
+            <div style="padding:4px 8px;border-radius:5px;border:1.5px solid #e67e22;background:#fef5ec;font-size:10px;font-weight:600;color:#a85d1a;font-family:var(--mono);width:100%;"><span style="display:block;">Geo-Testing</span><span style="display:block;font-size:8px;font-weight:500;color:#8b6914;letter-spacing:0;margin-top:3px;">Geographical regions</span></div>
+            <div class="alloc-detail visible use-case-detail" id="d-geo">
+              <strong>Use Case Example:</strong> Paid Marketing incrementality tests. We turn off ad spend in certain geographies and measure the loss in incremental revenue.
+            </div>
+          </div>
+          <div class="alloc-method">
+            <div style="padding:4px 8px;border-radius:5px;border:1.5px solid #e67e22;background:#fef5ec;font-size:10px;font-weight:600;color:#a85d1a;font-family:var(--mono);width:100%;"><span style="display:block;">Content Splitting</span><span style="display:block;font-size:8px;font-weight:500;color:#8b6914;letter-spacing:0;margin-top:3px;">ProductID / CategoryID</span></div>
+            <div class="alloc-detail visible use-case-detail" id="d-content">
+              <strong>Use Case Example:</strong> We split the eCommerce catalog into control vs treatment groups, balancing the units so that they are stable on key metrics during A/A tests. This enables Paid Ads Bidding Models, SEO, and Pricing tests which are otherwise impossible via user-level randomization.
+            </div>
+          </div>
+          <div class="alloc-method">
+            <div style="padding:4px 8px;border-radius:5px;border:1.5px solid #e67e22;background:#fef5ec;font-size:10px;font-weight:600;color:#a85d1a;font-family:var(--mono);width:100%;"><span style="display:block;">Stratified Splitting</span><span style="display:block;font-size:8px;font-weight:500;color:#8b6914;letter-spacing:0;margin-top:3px;">BusinessID / SellerID</span></div>
+            <div class="alloc-detail visible use-case-detail" id="d-strat">
+              <strong>Use Case Example:</strong> We stratify units by a fixed attribute (e.g., business type, revenue tier) and split within each stratum to ensure balanced groups despite heterogeneous unit sizes.
+            </div>
+          </div>
+        </div>
+        <!-- Sample size spectrum arrow -->
+        <div style="display:flex;align-items:center;margin-top:8px;gap:6px;">
+          <span style="font-size:8px;font-family:monospace;color:var(--gray-text);white-space:nowrap;">Small sample size</span>
+          <div style="flex:1;height:1.5px;background:linear-gradient(to right,var(--gray-text),var(--owned-border));position:relative;">
+            <div style="position:absolute;right:-1px;top:50%;transform:translateY(-50%);border-top:4px solid transparent;border-bottom:4px solid transparent;border-left:6px solid var(--owned-border);"></div>
+          </div>
+          <span style="font-size:8px;font-family:monospace;color:var(--owned);font-weight:600;white-space:nowrap;">Large sample size</span>
+        </div>
+      </div>
+      <div class="tradeoff" id="t-notebook" style="width:400px;position:absolute;top:4px;right:4px;z-index:30;">
+        <h4>Why a Notebook Interface?</h4>
+        <table style="width:100%;font-size:10px;border-collapse:collapse;margin-bottom:6px;">
+          <tr><td style="padding:3px 0;"><strong>Eng Effort</strong></td><td style="color:#e67e22;">★★★★★</td></tr>
+          <tr><td style="padding:3px 0;"><strong>Quality</strong></td><td style="color:#e67e22;">★★★☆☆</td></tr>
+          <tr><td style="padding:3px 0;"><strong>Flexibility</strong></td><td style="color:#e67e22;">★★★★★</td></tr>
+          <tr><td style="padding:3px 0;"><strong>Scalability</strong></td><td style="color:#e67e22;">★★☆☆☆</td></tr>
+          <tr><td style="padding:3px 0;"><strong>Accessibility</strong></td><td style="color:#e67e22;">★★★☆☆</td></tr>
+        </table>
+        <p style="font-size:10px;line-height:1.5;color:#555;">
+          <strong>Pros:</strong> Zero UI development cost — notebooks are easy to update and maintain. Full analytical flexibility — any methodology, data source, or custom logic. Statisticians can validate assumptions directly. Ideal for high-stakes, low-volume tests where rigor matters more than speed.<br>
+          <strong>Cons:</strong> Doesn't scale — each test requires dedicated DS time. Not fully self-serve — PMs can't run or read results independently. Relies heavily on user inputs, prone to mis-use without automatic platform guardrails.        </p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="swim-gap"></div>
+
+<!-- User-Provided Data -->
+<div class="swim-lane">
+  <div class="swim-label" style="background:#5a6068;">User-Provided Data</div>
+  <div class="swim-content" style="border-color:#8b9099;background:rgba(107,114,128,0.03);padding:16px 20px;">
+    <div class="quasi-layout">
+
+      <div class="quasi-section" id="q-alloc-data">
+        <div class="section-header">1. Allocation</div>
+        <div class="node box-dep" id="q-alloc-input" style="width:100%;position:relative;">
+          <div class="node-label">Allocation Data</div>
+          <div class="node-desc">Splitting IDs and key KPIs to balance</div>
+        </div>
+      </div>
+
+      <div class="quasi-section" id="q-pipes">
+        <div class="section-header">2. Metrics Computation Pipelines</div>
+        <div class="node box-dep" id="q-metrics" style="width:100%;position:relative;">
+          <div class="node-label">User-Defined Metrics</div>
+          <div class="node-desc">Users own their data pipelines for analysis</div>
+          <div class="node-desc" style="margin-top:4px;font-size:9px;font-style:italic;color:var(--gray-text);">Not platform-managed</div>
+        </div>
+      </div>
+
+      <div class="quasi-section">
+        <div class="section-header">3. Statistical Reporting</div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="swim-gap"></div>
+
+<!-- Notebook Output -->
+<div class="swim-lane">
+  <div class="swim-label swim-label-ui">Notebook Output</div>
+  <div class="swim-content swim-content-ui" style="padding:16px 20px;">
+    <div class="quasi-layout">
+
+      <!-- Allocation output -->
+      <div class="quasi-section" id="q-alloc">
+        <div class="node box-owned" id="q-alloc-stats-compact" style="width:100%;position:relative;padding:8px 10px;text-align:center;">
+          <div class="node-label" style="font-size:10px;">Statistical Package</div>
+          <div class="node-desc" style="font-size:9px;">applies splitting methods</div>
+        </div>
+
+        <div class="conn"><div class="conn-line"></div><span class="conn-label">batch splitting</span></div>
+
+        <div class="node cyl-wrap" id="q-split-tbl">
+          <div class="cylinder cyl-data" style="width:200px;">
+            <div class="cyl-cap"></div>
+            <div class="cyl-body">
+              <div class="node-label" style="font-size:9px;">Splitting Assignment Table</div>
+              <div class="node-desc" style="font-size:9px;">Balanced control and treatment assignments that maintain stability through A/A period</div>
+            </div>
+            <div class="cyl-base"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Metrics Computation Pipelines output -->
+      <div class="quasi-section" style="display:flex;flex-direction:column;">
+        <div style="flex:1;"></div>
+        <div class="node cyl-wrap" id="q-pre-stat-tbl">
+          <div class="cylinder cyl-data" style="width:200px;">
+            <div class="cyl-cap"></div>
+            <div class="cyl-body">
+              <div class="node-label" style="font-size:9px;">Pre-Statistical Analysis Table</div>
+              <div class="node-desc" style="font-size:9px;">Metrics + split assignments</div>
+            </div>
+            <div class="cyl-base"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Statistical Reporting output -->
+      <div class="quasi-section" id="q-stats">
+        <div class="node box-owned" id="q-stats-compact" style="width:100%;position:relative;padding:8px 10px;text-align:center;">
+          <div class="node-label" style="font-size:10px;">Statistical Package</div>
+          <div class="node-desc" style="font-size:9px;">applies methods to pre-stat data</div>
+        </div>
+
+        <div class="conn"><div class="conn-line"></div></div>
+
+        <div class="node cyl-wrap" id="q-post-stat-tbl">
+          <div class="cylinder cyl-data" style="width:200px;">
+            <div class="cyl-cap"></div>
+            <div class="cyl-body">
+              <div class="node-label" style="font-size:9px;">Post-Statistical Analysis Table</div>
+              <div class="node-desc" style="font-size:9px;">Final results → Notebook</div>
+            </div>
+            <div class="cyl-base"></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<svg class="feedback-svg" id="quasiSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+</div><!-- /tab-quasi -->
+
+<svg class="feedback-svg" id="feedbackSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+</div>
+
+<!-- ════ LEGENDS ════ -->
+<div class="legends">
+  <div class="leg-group">
+    <h3>Color — Ownership</h3>
+    <div class="leg-row">
+      <div class="leg-item"><div class="leg-swatch ls-owned"></div>Owned Platform</div>
+      <div class="leg-item"><div class="leg-swatch ls-data"></div>Owned Data</div>
+      <div class="leg-item"><div class="leg-swatch ls-dep"></div>Dependency</div>
+      <div class="leg-item"><div class="leg-swatch ls-user"></div>Users</div>
+    </div>
+  </div>
+  <div class="leg-group">
+    <h3>Shape — Tech Type</h3>
+    <div class="leg-row">
+      <div class="leg-item">
+        <div class="leg-shape"><svg viewBox="0 0 24 16"><rect x="1" y="1" width="22" height="14" rx="2" fill="none" stroke="#666" stroke-width="1"/></svg></div>
+        Platform / Service
+      </div>
+      <div class="leg-item">
+        <div class="leg-shape"><svg viewBox="0 0 24 16"><rect x="1" y="1" width="22" height="14" rx="2" fill="none" stroke="#666" stroke-width="1" stroke-dasharray="2.5,1.5"/></svg></div>
+        Container (grouped)
+      </div>
+      <div class="leg-item">
+        <div class="leg-shape"><svg viewBox="0 0 24 16"><ellipse cx="12" cy="3" rx="10" ry="3" fill="none" stroke="#666" stroke-width="0.8"/><line x1="2" y1="3" x2="2" y2="13" stroke="#666" stroke-width="0.8"/><line x1="22" y1="3" x2="22" y2="13" stroke="#666" stroke-width="0.8"/><ellipse cx="12" cy="13" rx="10" ry="3" fill="none" stroke="#666" stroke-width="0.8"/></svg></div>
+        Database / Table
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll('.info-dot').forEach(dot => {
+    dot.addEventListener('click', e => {
+      e.stopPropagation();
+      const panel = document.getElementById(dot.getAttribute('data-t'));
+      const vis = panel.classList.contains('visible');
+      document.querySelectorAll('.tradeoff').forEach(p => p.classList.remove('visible'));
+      document.querySelectorAll('.info-dot').forEach(d => d.classList.remove('active'));
+      if (!vis) { panel.classList.add('visible'); dot.classList.add('active'); }
+      setTimeout(() => { drawArrows(); drawQuasiArrows(); }, 50);
+    });
+  });
+  document.addEventListener('click', () => {
+    document.querySelectorAll('.tradeoff').forEach(p => p.classList.remove('visible'));
+    document.querySelectorAll('.info-dot').forEach(d => d.classList.remove('active'));
+    setTimeout(() => { drawArrows(); drawQuasiArrows(); }, 50);
+  });
+
+  // System tab switching
+  document.querySelectorAll('.sys-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.sys-tab').forEach(t => { t.classList.remove('sys-tab-active'); t.classList.add('sys-tab-inactive'); });
+      tab.classList.remove('sys-tab-inactive'); tab.classList.add('sys-tab-active');
+      document.querySelectorAll('.sys-tab-content').forEach(c => c.classList.remove('active'));
+      document.getElementById(tab.getAttribute('data-tab')).classList.add('active');
+      // Redraw or clear arrows based on active tab
+      setTimeout(() => { drawArrows(); drawQuasiArrows(); }, 50);
+    });
+  });
+
+  // Allocation method expandables (quasi tab)
+  document.querySelectorAll('.alloc-trigger').forEach(trigger => {
+    trigger.addEventListener('click', e => {
+      e.stopPropagation();
+      const detail = document.getElementById(trigger.getAttribute('data-detail'));
+      const vis = detail.classList.contains('visible');
+      document.querySelectorAll('.alloc-detail').forEach(d => d.classList.remove('visible'));
+      document.querySelectorAll('.alloc-trigger').forEach(t => t.classList.remove('active'));
+      if (!vis) { detail.classList.add('visible'); trigger.classList.add('active'); }
+      setTimeout(() => { drawArrows(); drawQuasiArrows(); }, 50);
+    });
+  });
+
+  // Platform Integrations toggle
+  const platTrigger = document.getElementById('platform-trigger');
+  const platDetail = document.getElementById('platform-detail');
+  platTrigger.addEventListener('click', e => {
+    e.stopPropagation();
+    const vis = platDetail.classList.contains('visible');
+    platDetail.classList.toggle('visible');
+    platTrigger.classList.toggle('active');
+  });
+  document.addEventListener('click', () => {
+    platDetail.classList.remove('visible');
+    platTrigger.classList.remove('active');
+  });
+
+  function drawArrows() {
+    const svg = document.getElementById('feedbackSvg');
+    // Only draw arrows when randomization tab is active
+    if (!document.getElementById('tab-randomization').classList.contains('active')) {
+      svg.innerHTML = '';
+      return;
+    }
+    const wrap = svg.parentElement;
+    const wr = wrap.getBoundingClientRect();
+    const ox = wr.left, oy = wr.top;
+    svg.setAttribute('width', wr.width); svg.setAttribute('height', wr.height);
+    svg.style.width = wr.width+'px'; svg.style.height = wr.height+'px';
+
+    function mid(el) { const r = el.getBoundingClientRect(); return { x:r.left-ox+r.width/2, y:r.top-oy+r.height/2, l:r.left-ox, r:r.right-ox, t:r.top-oy, b:r.bottom-oy }; }
+
+    const split = mid(document.getElementById('n-split'));
+    const ev = mid(document.getElementById('n-event'));
+    const wh = mid(document.getElementById('n-warehouse'));
+    const mt = mid(document.getElementById('n-metrics-tbl'));
+    const st = mid(document.getElementById('n-stats'));
+    const lk = mid(document.getElementById('n-looker'));
+    const uiSetup = mid(document.getElementById('n-ui-setup'));
+    const uiReport = mid(document.getElementById('n-ui-reporting'));
+    const rt = mid(document.getElementById('n-results-tbl'));
+
+    const secAlloc = mid(document.getElementById('sec-alloc'));
+    const secData = mid(document.getElementById('sec-data'));
+    const secStats = mid(document.getElementById('sec-stats'));
+    const flowY = Math.max(secAlloc.b, secData.b, secStats.b) + 20;
+    const fc = '#27ae60';
+
+    // Arrowhead helpers — tip is at (x,y), triangle extends BACK from tip
+    function arrowRight(x, y, color, sz) { sz=sz||7; return `<polygon points="${x},${y} ${x-sz},${y-sz/2} ${x-sz},${y+sz/2}" fill="${color}"/>`; }
+    function arrowLeft(x, y, color, sz) { sz=sz||7; return `<polygon points="${x},${y} ${x+sz},${y-sz/2} ${x+sz},${y+sz/2}" fill="${color}"/>`; }
+    function arrowDown(x, y, color, sz) { sz=sz||7; return `<polygon points="${x},${y} ${x-sz/2},${y-sz} ${x+sz/2},${y-sz}" fill="${color}"/>`; }
+    function arrowUp(x, y, color, sz) { sz=sz||7; return `<polygon points="${x},${y} ${x-sz/2},${y+sz} ${x+sz/2},${y+sz}" fill="${color}"/>`; }
+
+    const uf = '#4a90d9'; // user interaction flow color (blue)
+
+    // Get section headers and test metadata table
+    const allocHdr = mid(document.querySelector('#sec-alloc .section-header'));
+    const dataHdr = mid(document.querySelector('#sec-data .section-header'));
+    const statsHdr = mid(document.querySelector('#sec-stats .section-header'));
+    const testMeta = mid(document.querySelector('#n-test-metadata .cylinder'));
+
+    let s = '';
+
+    // ── Test Metadata Table → Backend arrows (blue dashed) ──
+
+    if (testMeta) {
+      // Test Metadata → Allocation header
+      s += `<path d="M${testMeta.l},${testMeta.b} C${testMeta.l},${testMeta.b+20} ${allocHdr.x},${allocHdr.t-20} ${allocHdr.x},${allocHdr.t}" fill="none" stroke="${uf}" stroke-width="1.5" stroke-dasharray="5,3"/>`;
+      s += arrowDown(allocHdr.x, allocHdr.t, uf);
+
+      // Test Metadata → Metrics Computation Pipelines header
+      s += `<path d="M${testMeta.x},${testMeta.b} C${testMeta.x},${testMeta.b+20} ${dataHdr.x},${dataHdr.t-20} ${dataHdr.x},${dataHdr.t}" fill="none" stroke="${uf}" stroke-width="1.5" stroke-dasharray="5,3"/>`;
+      s += arrowDown(dataHdr.x, dataHdr.t, uf);
+
+      // Test Metadata → Statistical Reporting header
+      s += `<path d="M${testMeta.r},${testMeta.b} C${testMeta.r},${testMeta.b+20} ${statsHdr.x},${statsHdr.t-20} ${statsHdr.x},${statsHdr.t}" fill="none" stroke="${uf}" stroke-width="1.5" stroke-dasharray="5,3"/>`;
+      s += arrowDown(statsHdr.x, statsHdr.t, uf);
+
+    }
+
+    // Post-Statistical Analysis Table → Reporting UI (blue dashed, tight curve)
+    const curveX = rt.r + 22;
+    s += `<path d="M${rt.r},${rt.y} C${curveX},${rt.y} ${curveX},${uiReport.b+8} ${uiReport.r-10},${uiReport.b+8}" fill="none" stroke="${uf}" stroke-width="2" stroke-dasharray="5,3"/>`;
+    s += arrowLeft(uiReport.r-10, uiReport.b+8, uf);
+    s += `<text x="${curveX+4}" y="${(rt.y+uiReport.b)/2}" font-size="9" fill="${uf}" font-family="monospace" writing-mode="tb" dominant-baseline="middle" font-weight="600">final results</text>`;
+
+    // ── Backend data flow arrows (grey solid) ──
+
+    // Live Eventing → Data Warehouse
+    s += `<line x1="${ev.r}" y1="${ev.y}" x2="${wh.l-8}" y2="${wh.y}" stroke="#95a5a6" stroke-width="1.5"/>`;
+    s += arrowRight(wh.l-2, wh.y, '#95a5a6');
+    s += `<text x="${(ev.r+wh.l)/2}" y="${Math.min(ev.y,wh.y)-8}" font-size="9" fill="#7f8c8d" text-anchor="middle" font-family="monospace">raw events</text>`;
+
+    // Pre-Statistical Table → Statistical Package
+    s += `<line x1="${mt.r}" y1="${mt.y}" x2="${st.l-8}" y2="${st.y}" stroke="#95a5a6" stroke-width="1.5"/>`;
+    s += arrowRight(st.l-2, st.y, '#95a5a6');
+
+    // ── Flow arrow at bottom ──
+    s += `<line x1="${secAlloc.l+10}" y1="${flowY}" x2="${secStats.r-18}" y2="${flowY}" stroke="${fc}" stroke-width="2.5" stroke-opacity="0.35"/>`;
+    s += arrowRight(secStats.r-10, flowY, fc, 10);
+    s += `<circle cx="${secAlloc.x}" cy="${flowY}" r="4" fill="${fc}" fill-opacity="0.5"/>`;
+    s += `<circle cx="${secData.x}" cy="${flowY}" r="4" fill="${fc}" fill-opacity="0.5"/>`;
+    s += `<circle cx="${secStats.x}" cy="${flowY}" r="4" fill="${fc}" fill-opacity="0.5"/>`;
+    s += `<text x="${secAlloc.x}" y="${flowY+16}" font-size="9" fill="${fc}" font-family="monospace" text-anchor="middle" font-weight="600">Allocation</text>`;
+    s += `<text x="${secData.x}" y="${flowY+16}" font-size="9" fill="${fc}" font-family="monospace" text-anchor="middle" font-weight="600">Metrics Computation Pipelines</text>`;
+    s += `<text x="${secStats.x}" y="${flowY+16}" font-size="9" fill="${fc}" font-family="monospace" text-anchor="middle" font-weight="600">Statistical Reporting</text>`;
+
+    svg.innerHTML = s;
+  }
+  function drawQuasiArrows() {
+    const svg = document.getElementById('quasiSvg');
+    if (!svg || !document.getElementById('tab-quasi').classList.contains('active')) {
+      if (svg) svg.innerHTML = '';
+      return;
+    }
+    const wrap = svg.closest('.sys-tab-content');
+    const wr = wrap.getBoundingClientRect();
+    const ox = wr.left, oy = wr.top;
+    svg.setAttribute('width', wr.width); svg.setAttribute('height', wr.height);
+    svg.style.width = wr.width+'px'; svg.style.height = wr.height+'px';
+
+    function mid(el) { if(!el) return null; const r = el.getBoundingClientRect(); return { x:r.left-ox+r.width/2, y:r.top-oy+r.height/2, l:r.left-ox, r:r.right-ox, t:r.top-oy, b:r.bottom-oy }; }
+
+    const nb = mid(document.getElementById('q-notebook'));
+    const statPkg = mid(document.getElementById('q-stat-pkg-notebook'));
+    const allocInput = mid(document.getElementById('q-alloc-input'));
+    const metrics = mid(document.getElementById('q-metrics'));
+    const splitTbl = mid(document.querySelector('#q-split-tbl .cylinder'));
+    const preStatTbl = mid(document.querySelector('#q-pre-stat-tbl .cylinder'));
+    const statsCompact = mid(document.getElementById('q-stats-compact'));
+    const postStatTbl = mid(document.querySelector('#q-post-stat-tbl .cylinder'));
+
+    const allocStatsCompact = mid(document.getElementById('q-alloc-stats-compact'));
+
+    if (!nb || !statPkg || !splitTbl || !preStatTbl || !statsCompact || !postStatTbl || !allocStatsCompact) return;
+
+    function arrowAngled(x, y, fromX, fromY, c, sz) {
+      sz = sz || 7;
+      const angle = Math.atan2(y - fromY, x - fromX);
+      const a1 = angle + Math.PI + 0.5, a2 = angle + Math.PI - 0.5;
+      return `<polygon points="${x},${y} ${x+sz*Math.cos(a1)},${y+sz*Math.sin(a1)} ${x+sz*Math.cos(a2)},${y+sz*Math.sin(a2)}" fill="${c}"/>`;
+    }
+    function arrowDown(x, y, c, sz) { sz=sz||7; return `<polygon points="${x},${y} ${x-sz/2},${y-sz} ${x+sz/2},${y-sz}" fill="${c}"/>`; }
+    function arrowUp(x, y, c, sz) { sz=sz||7; return `<polygon points="${x},${y} ${x-sz/2},${y+sz} ${x+sz/2},${y+sz}" fill="${c}"/>`; }
+
+    const uf = '#4a90d9';
+    let s = '';
+
+    // ── Notebook → User-Provided Data (blue dashed) ──
+
+    // 1. Statistical Package → Allocation Data (test design inputs)
+    s += `<path d="M${statPkg.l+20},${statPkg.b} C${statPkg.l+20},${statPkg.b+30} ${allocInput.x},${allocInput.t-30} ${allocInput.x},${allocInput.t}" fill="none" stroke="${uf}" stroke-width="1.5" stroke-dasharray="5,3"/>`;
+    s += arrowDown(allocInput.x, allocInput.t, uf);
+    s += `<text x="${statPkg.l}" y="${(statPkg.b+allocInput.t)/2+4}" font-size="9" fill="${uf}" font-family="monospace" text-anchor="end">test design</text>`;
+    s += `<text x="${statPkg.l}" y="${(statPkg.b+allocInput.t)/2+16}" font-size="9" fill="${uf}" font-family="monospace" text-anchor="end">inputs</text>`;
+
+    // ── User-Provided Data → Notebook Output (grey solid, vertical) ──
+
+    // 2. Allocation Data → Statistical Package (allocation column)
+    if (allocInput && allocStatsCompact) {
+      s += `<line x1="${allocInput.x}" y1="${allocInput.b}" x2="${allocStatsCompact.x}" y2="${allocStatsCompact.t}" stroke="#95a5a6" stroke-width="1.5"/>`;
+      s += arrowDown(allocStatsCompact.x, allocStatsCompact.t, '#95a5a6');
+    }
+
+    // 3. User-Defined Metrics → Pre-Statistical Analysis Table
+    if (metrics) {
+      s += `<line x1="${metrics.x}" y1="${metrics.b}" x2="${preStatTbl.x}" y2="${preStatTbl.t}" stroke="#95a5a6" stroke-width="1.5"/>`;
+      s += arrowDown(preStatTbl.x, preStatTbl.t, '#95a5a6');
+    }
+
+    // ── Cross-column arrows in Notebook Output ──
+
+    // 4. Splitting Assignment Table → Pre-Statistical Analysis Table (horizontal)
+    const hY1 = Math.max(splitTbl.y, preStatTbl.y);
+    s += `<line x1="${splitTbl.r}" y1="${hY1}" x2="${preStatTbl.l-7}" y2="${hY1}" stroke="#95a5a6" stroke-width="1.5"/>`;
+    s += `<polygon points="${preStatTbl.l},${hY1} ${preStatTbl.l-7},${hY1-3.5} ${preStatTbl.l-7},${hY1+3.5}" fill="#95a5a6"/>`;
+
+    // 5. Pre-Statistical Analysis Table → Post-Statistical Analysis Table (horizontal, bottom row)
+    const hY2 = Math.max(preStatTbl.y, postStatTbl.y);
+    s += `<line x1="${preStatTbl.r}" y1="${hY2}" x2="${postStatTbl.l-7}" y2="${hY2}" stroke="#95a5a6" stroke-width="1.5"/>`;
+    s += `<polygon points="${postStatTbl.l},${hY2} ${postStatTbl.l-7},${hY2-3.5} ${postStatTbl.l-7},${hY2+3.5}" fill="#95a5a6"/>`;
+
+    // ── Notebook Output → Notebook (blue dashed, reporting results) ──
+
+    // 6. Post-Statistical Analysis Table → Notebook
+    const nbUpR = nb.r - 30;
+    s += `<path d="M${postStatTbl.r},${postStatTbl.y} C${postStatTbl.r+24},${postStatTbl.y} ${nbUpR},${nb.b+40} ${nbUpR},${nb.b}" fill="none" stroke="${uf}" stroke-width="1.5" stroke-dasharray="5,3"/>`;
+    s += arrowUp(nbUpR, nb.b, uf);
+    s += `<text x="${nbUpR+8}" y="${(postStatTbl.y+nb.b)/2+4}" font-size="9" fill="${uf}" font-family="monospace" text-anchor="start">reporting</text>`;
+    s += `<text x="${nbUpR+8}" y="${(postStatTbl.y+nb.b)/2+16}" font-size="9" fill="${uf}" font-family="monospace" text-anchor="start">results</text>`;
+
+    svg.innerHTML = s;
+  }
+
+  function toggleAllUseCases() {
+    const details = document.querySelectorAll('.use-case-detail');
+    const btn = document.getElementById('toggle-all-use-cases');
+    const anyVisible = Array.from(details).some(d => d.classList.contains('visible'));
+    details.forEach(d => { if (anyVisible) d.classList.remove('visible'); else d.classList.add('visible'); });
+    if (anyVisible) btn.classList.remove('active'); else btn.classList.add('active');
+    setTimeout(() => { drawArrows(); drawQuasiArrows(); }, 50);
+  }
+  document.getElementById('toggle-all-use-cases').classList.add('active');
+
+  window.addEventListener('load', () => { drawArrows(); drawQuasiArrows(); });
+  window.addEventListener('resize', () => { drawArrows(); drawQuasiArrows(); });
+</script>
+
+</body>
+</html>
